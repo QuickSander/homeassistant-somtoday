@@ -252,11 +252,12 @@ class SomTodayFirstLessonTomorrowSensor(_SomTodayFirstLessonBase):
 
 
 class SomTodayAverageGradeSensor(SomTodayEntity, SensorEntity):
-    """Mean of the student's grades, with a per-subject breakdown.
+    """The student's report average, with a per-subject breakdown.
 
-    The state is the mean over all counting grades; the per-subject means are
-    exposed as the ``averages`` attribute, so a dashboard can show the figure
-    per vak without one entity per subject.
+    The state is the server-computed weighted average SomToday shows on the
+    grades overview (``voortgangsdossierGemiddelde``). When that number is not
+    available it falls back to the mean over the counting grade rows. The
+    per-subject report averages are exposed as the ``averages`` attribute.
     """
 
     _attr_translation_key = "average_grade"
@@ -273,8 +274,11 @@ class SomTodayAverageGradeSensor(SomTodayEntity, SensorEntity):
 
     @property
     def native_value(self) -> float | None:
-        """Return the mean of the counting grades, or ``None``."""
-        grades = _valid_grades(self.coordinator.data)
+        """Return the official average, or the mean of the grade rows."""
+        data = self.coordinator.data
+        if data is not None and data.average is not None:
+            return round(data.average, 1)
+        grades = _valid_grades(data)
         values = [grade.value for grade in grades if grade.value is not None]
         if not values:
             return None
@@ -282,12 +286,17 @@ class SomTodayAverageGradeSensor(SomTodayEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Return the per-subject means and the underlying grade lists."""
-        grades = _valid_grades(self.coordinator.data)
-        if not grades:
+        """Return the per-subject averages and the underlying grade lists."""
+        data = self.coordinator.data
+        grades = _valid_grades(data)
+        if data is not None and data.subject_averages:
+            averages = dict(data.subject_averages)
+        else:
+            averages = _per_subject_averages(grades)
+        if not grades and not averages:
             return None
         return {
-            "averages": _per_subject_averages(grades),
+            "averages": averages,
             # The newest grade per subject and the truncated raw list, as
             # described in docs/architecture.md section 8.1.
             "grades": _latest_per_subject(grades),

@@ -57,6 +57,12 @@ GRADE_ADDITIONALS = (
 )
 GRADE_SORT = "desc-geldendResultaatCijferInvoer"
 
+# The report averages come from the placement's subject-average endpoint. The
+# app uses these numbers on the grades overview, so they match what the student
+# sees (a weighted average, unlike a mean over all rows).
+PLACEMENTS_PATH = "/rest/v1/plaatsingen"
+AVERAGES_PATH = "/rest/v1/vakkeuzes/plaatsing/{placement_uuid}/vakgemiddelden"
+
 # SomToday paginates list endpoints with ``Range: items=<start>-<end>`` and
 # answers ``206 Partial Content`` plus a ``Content-Range`` header. Pages are
 # requested in blocks of 100; the hard cap only guards against a broken server
@@ -237,6 +243,40 @@ class SomTodayApiClient:
         params.extend(("additional", additional) for additional in GRADE_ADDITIONALS)
         params.append(("sort", GRADE_SORT))
         return params
+
+    async def async_get_current_placement(
+        self, student_id: int
+    ) -> str | None:
+        """Return the UUID of the student's current placement, if any.
+
+        The grade overview and subject averages are keyed by placement, so the
+        coordinator resolves the current one before asking for averages.
+        """
+        payload = await self._request(
+            "GET", PLACEMENTS_PATH, params={"leerling": student_id}
+        )
+        for entry in _extract_items(payload):
+            if not isinstance(entry, Mapping):
+                continue
+            placement_uuid = entry.get("UUID")
+            if entry.get("huidig") is True and isinstance(placement_uuid, str):
+                return placement_uuid or None
+        return None
+
+    async def async_get_grade_averages(
+        self, placement_uuid: str
+    ) -> Mapping[str, Any]:
+        """Return the report averages for one placement.
+
+        The payload carries ``voortgangsdossierGemiddelde`` (the overall average
+        the student sees) and ``gemiddelden`` (one report average per subject).
+        """
+        payload = await self._request(
+            "GET", AVERAGES_PATH.format(placement_uuid=placement_uuid)
+        )
+        if not isinstance(payload, Mapping):
+            raise SomTodayApiError("The grade averages have an unexpected format")
+        return payload
 
     # ------------------------------------------------------------------
     # HTTP helpers

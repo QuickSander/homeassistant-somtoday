@@ -3,6 +3,31 @@
 All notable changes to the SomToday Home Assistant integration are documented
 in this file.
 
+## [0.9.0] - 2026-11-17
+
+### Added
+
+- **The official weighted average.** `average_grade` now reports the average
+  SomToday itself shows on the grades overview
+  (`voortgangsdossierGemiddelde`), which is weighted by each result's `weging`,
+  instead of a plain mean over the grade rows. The per-subject report averages
+  from `/rest/v1/vakkeuzes/plaatsing/{uuid}/vakgemiddelden` back the `averages`
+  attribute. The current placement UUID is resolved through
+  `/rest/v1/plaatsingen?leerling={id}`.
+- The averages fetch is non-fatal and part of the `enable_grades` opt-out: a
+  failure keeps the previous snapshot and leaves the calendar available. When
+  the report average is unavailable, the sensor falls back to the mean of the
+  counting grade rows.
+
+### Changed
+
+- `SomTodayData` gains `average` and `subject_averages`.
+- Docs: `architecture.md` §5/§7.2/§8.1 and the README grades section describe
+  the weighted average and the placement-average endpoints.
+- `manifest.json` bumped to `0.9.0`.
+- Tests: placement selection, the averages endpoint/parser, the coordinator
+  fetch/fallback/opt-out and the sensor preference.
+
 ## [0.8.2] - 2026-11-17
 
 ### Fixed

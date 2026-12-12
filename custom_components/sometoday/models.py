@@ -520,6 +520,45 @@ def parse_grades(payload: Any) -> list[Grade]:
     return grades
 
 
+def parse_grade_averages(payload: Any) -> tuple[float | None, dict[str, float]]:
+    """Parse the placement subject averages.
+
+    Returns the overall ``voortgangsdossierGemiddelde`` — the weighted number
+    SomToday shows on the grades overview — and the report average per subject.
+    ``formattedResultaat`` is used when the numeric ``cijfer`` is absent.
+    Unparseable rows are skipped; a bad top-level payload raises ``TypeError``.
+    """
+    if not isinstance(payload, Mapping):
+        raise TypeError("Unexpected grade averages payload")
+
+    entries = payload.get("gemiddelden", [])
+    if not isinstance(entries, Sequence) or isinstance(entries, (str, bytes)):
+        raise TypeError("Unexpected grade averages payload")
+
+    averages: dict[str, float] = {}
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            continue
+        subject: str | None = None
+        vakkeuze = entry.get("vakkeuze")
+        if isinstance(vakkeuze, Mapping):
+            vak = vakkeuze.get("vak")
+            if isinstance(vak, Mapping):
+                subject = _as_str(vak.get("naam")) or _as_str(vak.get("afkorting"))
+        result = entry.get("voortgangsdossierResultaat")
+        value: float | None = None
+        if isinstance(result, Mapping):
+            value = _as_float(result.get("cijfer"))
+            if value is None:
+                formatted, _ = _split_not_made(result.get("formattedResultaat"))
+                value = _as_float(formatted)
+        if subject is None or value is None:
+            continue
+        averages[subject] = round(value, 1)
+
+    return _as_float(payload.get("voortgangsdossierGemiddelde")), averages
+
+
 @dataclass(slots=True)
 class SomTodayTokens:
     """OAuth2 tokens and derived metadata for a SomToday account."""

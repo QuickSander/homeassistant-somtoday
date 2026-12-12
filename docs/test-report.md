@@ -1,6 +1,32 @@
 # Test report — SomToday Home Assistant plugin
 
-## v0.8.2 — Review follow-ups (current)
+## v0.9.0 — Official weighted average (current)
+
+**Component under test:** `api.py` (`async_get_current_placement`,
+`async_get_grade_averages`), `models.py` (`parse_grade_averages`),
+`coordinator.py` (`SomTodayData.average`/`subject_averages`, `_async_get_averages`)
+and `sensor.py` (the average sensor prefers the server figure).
+**Date:** 2026-11-17.
+**Environment:** Python 3.15.2, Home Assistant 2026.9.1, pytest 9.x,
+pytest-homeassistant-custom-component, ruff 0.17.5.
+
+### Summary
+
+| Metric | Value |
+|--------|-------|
+| Tests collected | **346** |
+| Passed | **346** |
+| Failed | **0** |
+| Line coverage (whole integration) | **100%** (1325 statements, 0 missed) |
+| `ruff check custom_components` | **clean** |
+
+New cases: placement selection (`huidig: true`), the averages endpoint and its
+rejection of an unexpected payload, `parse_grade_averages` (overall, per
+subject, formatted fallback, skipped rows, invalid payloads), the coordinator
+fetch/fallback/opt-out/auth-escalation, and the sensor preferring the official
+weighted average over the computed mean.
+
+## v0.8.2 — Review follow-ups
 
 **Component under test:** `exceptions.py` (`SomTodayApiError.status`), `api.py`
 (structured 404 detection), `models.py` (`_split_not_made`, `_is_present`,

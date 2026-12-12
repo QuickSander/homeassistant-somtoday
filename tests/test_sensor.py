@@ -106,8 +106,10 @@ def _coordinator(
     hass: Any,
     schedule: list[Lesson] | None = None,
     grades: list[Grade] | None = None,
+    average: float | None = None,
+    subject_averages: dict[str, float] | None = None,
 ) -> tuple[SomTodayDataUpdateCoordinator, MockConfigEntry]:
-    """Build a coordinator with a pre-populated schedule and grades snapshot."""
+    """Build a coordinator with a pre-populated schedule, grades and averages."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         data={CONF_STUDENT_ID: STUDENT_ID, CONF_STUDENT_NAME: "Eli Saado"},
@@ -126,6 +128,8 @@ def _coordinator(
         schedule=list(schedule or []),
         students=[],
         grades=list(grades or []),
+        average=average,
+        subject_averages=dict(subject_averages or {}),
         updated_at=dt_util.utcnow(),
     )
     return coordinator, entry
@@ -478,6 +482,9 @@ def _patched_api(appointments: list[dict[str, Any]]) -> Iterator[None]:
     ) -> list[dict[str, Any]]:
         return []
 
+    async def _placement(self: SomTodayApiClient, student_id: Any) -> None:
+        return None
+
     with (
         patch.object(SomTodayAuth, "async_ensure_valid", new=_ensure_valid),
         patch.object(
@@ -485,6 +492,9 @@ def _patched_api(appointments: list[dict[str, Any]]) -> Iterator[None]:
         ),
         patch.object(SomTodayApiClient, "async_get_students", new=_students),
         patch.object(SomTodayApiClient, "async_get_grades", new=_grades),
+        patch.object(
+            SomTodayApiClient, "async_get_current_placement", new=_placement
+        ),
     ):
         yield
 
@@ -650,6 +660,30 @@ async def test_average_grade_overall_and_per_subject(hass: Any) -> None:
     # The newest grade per subject backs the ``grades`` map.
     assert attributes["grades"] == {"Wiskunde": 8.0, "Scheikunde": 6.0}
     assert len(attributes["grades_raw"]) == 3
+
+
+async def test_average_grade_prefers_the_official_weighted_average(
+    hass: Any,
+) -> None:
+    """The server's weighted average wins over the mean of the grade rows."""
+    grades = [
+        _grade(6.6, grade_id="1", day=_day(1)),
+        _grade(6.8, grade_id="2", day=_day(2)),
+    ]
+    coordinator, entry = _coordinator(
+        hass,
+        grades=grades,
+        average=6.3,
+        subject_averages={"Wiskunde": 6.75, "Scheikunde": 7.2},
+    )
+    entity = SomTodayAverageGradeSensor(coordinator, entry)
+
+    assert entity.native_value == 6.3
+    attributes = entity.extra_state_attributes
+    assert attributes is not None
+    assert attributes["averages"] == {"Wiskunde": 6.75, "Scheikunde": 7.2}
+    # The raw list still comes from the grade rows.
+    assert len(attributes["grades_raw"]) == 2
 
 
 async def test_average_grade_excludes_average_columns_and_non_counting(

@@ -454,11 +454,13 @@ authorize-URL step and the paste/DevTools instructions are localised here.
 
 ## 5. DataUpdateCoordinator
 
-> **Implemented for the schedule (v0.5.0) and grades (v0.8.0) slices.** The
-> coordinator polls `/rest/v1/afspraken` and
-> `/rest/v1/geldendvoortgangsdossierresultaten/leerling/{id}` for the entry's
-> student and exposes `SomTodayData(schedule, students, grades, updated_at)`;
-> homework and absence are added to the same coordinator in later slices.
+> **Implemented for the schedule (v0.5.0) and grades (v0.8.x) slices, with the
+> official weighted average in v0.9.0.** The coordinator polls
+> `/rest/v1/afspraken`, the grade dossier endpoints and the placement averages
+> for the entry's student and exposes
+> `SomTodayData(schedule, students, grades, average, subject_averages,
+> updated_at)`; homework and absence are added to the same coordinator in later
+> slices.
 
 ```text
 SomTodayDataUpdateCoordinator(DataUpdateCoordinator[SomTodayData])
@@ -472,6 +474,7 @@ SomTodayDataUpdateCoordinator(DataUpdateCoordinator[SomTodayData])
               students = students,
               schedule = await self._api.async_get_schedule(today-1, today+N),  # filter per student
               grades   = await self._async_get_grades() if grades_enabled,  # non-fatal
+              average, subject_averages = await self._async_get_averages() if grades_enabled,  # non-fatal
               homework = await self._api.async_get_homework(today-1, self._student_id) if enabled,
               absence  = await self._api.async_get_absence(week_start, today) if enabled,
               subjects = await self._api.async_get_subjects(),
@@ -588,6 +591,8 @@ removed Feb 2025). The form-scraping POSTs (`0-1.-panel-signInForm`,
 | GET | `/rest/v1/geldendvoortgangsdossierresultaten/leerling/{id}` | Grades (paginated) | repeated `type`, repeated `additional`, `sort=desc-geldendResultaatCijferInvoer` |
 | GET | `/rest/v1/geldendexamendossierresultaten/leerling/{id}` | Exam-dossier grades (fallback when voortgang is empty) | same query |
 | GET | `/rest/v1/resultaten/huidigVoorLeerling/{id}` | Legacy grades (fallback on HTTP 404) | `additional=toetssoortnaam` |
+| GET | `/rest/v1/plaatsingen` | Current placement (UUID) for the averages | `leerling={id}`; pick `huidig: true` |
+| GET | `/rest/v1/vakkeuzes/plaatsing/{uuid}/vakgemiddelden` | Official weighted average + per-subject report averages | — |
 | GET | `/rest/v1/studiewijzeritemafspraaktoekenningen` | Homework linked to appointments | `begintNaOfOp=YYYY-MM-DD`, `geenDifferentiatieOfGedifferentieerdVoorLeerling`, `additional`, `jaarWeek` |
 | GET | `/rest/v1/studiewijzeritemdagtoekenningen` | Homework per day | `begintNaOfOp`, `geenDifferentiatieOfGedifferentieerdVoorLeerling`, `additional` |
 | GET | `/rest/v1/studiewijzeritemweektoekenningen` | Homework per week | `begintNaOfOp`, `geenDifferentiatieOfGedifferentieerdVoorLeerling`, `additional`, `weeknummer` |
@@ -765,10 +770,13 @@ day offset and count attribute are the only differences.
 Grade sensors expose per-subject detail as **attributes** so users can build
 templates without dozens of entities:
 
-- `average_grade` — state is the mean over all **counting** grades (rounded to
-  one decimal), and the per-subject means are the `averages: {subject: mean}`
-  attribute. It also carries `grades: {subject: latest_grade}` and the truncated
-  raw list `grades_raw`.
+- `average_grade` — state is the **weighted average SomToday shows**
+  (`voortgangsdossierGemiddelde` for the current placement, rounded to one
+  decimal); the per-subject **report averages** are the
+  `averages: {subject: mean}` attribute. When the report average cannot be
+  fetched it falls back to the mean over the counting grade rows. It also
+  carries `grades: {subject: latest_grade}` and the truncated raw list
+  `grades_raw`.
 - `latest_grade` — state is the most recently entered grade and the attributes
   include `subject` and `subject_abbr` (which vak the grade was for), plus
   `date`, `type` and `counts`.
@@ -777,9 +785,9 @@ templates without dozens of entities:
 A grade **counts** when it is not marked `TeltNietMee` (legacy: `teltNietmee`),
 is not marked `NietGemaakt` (legacy: `toetsNietGemaakt`), is not a result
 imported from another subject (`resultaatAnderVakKolom`), is not one of
-SomToday's own average columns and the value is numeric. The overall mean and
-the per-subject means are computed from the same filtered set; subjects are
-grouped by `subject` (falling back to `subject_abbr`).
+SomToday's own average columns and the value is numeric. The fallback overall
+mean and the fallback per-subject means are computed from the same filtered
+set; subjects are grouped by `subject` (falling back to `subject_abbr`).
 
 ### 8.2 `binary_sensor` platform
 

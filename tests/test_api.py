@@ -15,12 +15,14 @@ import pytest
 
 from custom_components.sometoday.api import (
     APPOINTMENTS_PATH,
+    AVERAGES_PATH,
     EXAM_GRADES_PATH,
     GRADE_ADDITIONALS,
     GRADE_SORT,
     GRADE_TYPES,
     GRADES_PATH,
     LEGACY_GRADES_PATH,
+    PLACEMENTS_PATH,
     SomTodayApiClient,
     _release,
 )
@@ -1068,3 +1070,72 @@ async def test_get_grades_401_refreshes_and_retries(
 
     assert grades == [_grade(1)]
     assert len(session.calls) == 2
+
+
+# ---------------------------------------------------------------------------
+# async_get_current_placement / async_get_grade_averages
+# ---------------------------------------------------------------------------
+async def test_get_current_placement_returns_huidig_uuid(
+    fake_session: Any, fake_response: Any
+) -> None:
+    """The current placement's UUID is selected and the student is scoped."""
+    session = fake_session(
+        [
+            fake_response(
+                200,
+                json_data={
+                    "items": [
+                        "nope",
+                        {"UUID": "old", "huidig": False},
+                        {"UUID": "current", "huidig": True},
+                    ]
+                },
+            )
+        ]
+    )
+    api, _ = _client(session)
+
+    placement = await api.async_get_current_placement(1234)
+
+    assert placement == "current"
+    method, url, kwargs = session.calls[0]
+    assert method == "GET"
+    assert url == f"{API_URL}{PLACEMENTS_PATH}"
+    assert kwargs["params"] == {"leerling": 1234}
+
+
+async def test_get_current_placement_none_when_not_current(
+    fake_session: Any, fake_response: Any
+) -> None:
+    """No current placement yields ``None`` instead of an arbitrary UUID."""
+    session = fake_session(
+        [fake_response(200, json_data={"items": [{"UUID": "old", "huidig": False}]})]
+    )
+    api, _ = _client(session)
+
+    assert await api.async_get_current_placement(1234) is None
+
+
+async def test_get_grade_averages_returns_payload(
+    fake_session: Any, fake_response: Any
+) -> None:
+    """The subject averages are fetched for the placement path."""
+    payload = {"voortgangsdossierGemiddelde": 6.3, "gemiddelden": []}
+    session = fake_session([fake_response(200, json_data=payload)])
+    api, _ = _client(session)
+
+    assert await api.async_get_grade_averages("placement-uuid") == payload
+    method, url, _ = session.calls[0]
+    assert method == "GET"
+    assert url == f"{API_URL}{AVERAGES_PATH.format(placement_uuid='placement-uuid')}"
+
+
+async def test_get_grade_averages_rejects_unexpected_payload(
+    fake_session: Any, fake_response: Any
+) -> None:
+    """A non-object averages payload is an API error."""
+    session = fake_session([fake_response(200, json_data=[])])
+    api, _ = _client(session)
+
+    with pytest.raises(SomTodayApiError):
+        await api.async_get_grade_averages("placement-uuid")

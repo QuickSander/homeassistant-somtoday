@@ -4,14 +4,14 @@ A Home Assistant custom component that logs in to [SomToday](https://www.somtoda
 and (eventually) exposes a student's schedule, homework, grades and absence as
 Home Assistant entities.
 
-> **Current status: authentication, schedule and grades (v0.8.2).** This release
+> **Current status: authentication, schedule and grades (v0.9.0).** This release
 > installs, authenticates against SomToday, exposes the student's **timetable as
 > a read-only `calendar` entity**, adds **`first_lesson_of_today`** and
 > **`first_lesson_of_tomorrow`** timestamp sensors (useful for driving an
-> alarm), and adds the grade sensors **`average_grade`** (with a per-subject
-> breakdown), **`latest_grade`** (tagged with its subject) and
-> **`grades_count`**. Homework, absence and the remaining sensor/binary_sensor
-> entities land in later releases.
+> alarm), and adds the grade sensors **`average_grade`** (SomToday's weighted
+> average, with a per-subject breakdown), **`latest_grade`** (tagged with its
+> subject) and **`grades_count`**. Homework, absence and the remaining
+> sensor/binary_sensor entities land in later releases.
 
 ## Requirements
 
@@ -148,14 +148,18 @@ automation:
 
 ### Grades
 
-`average_grade` is the mean over all **counting** grades (SomToday's own average
-rows, grades marked `TeltNietMee`, imported results and tests that were not made
-are ignored). Because the average is most useful **per subject**, its attributes
-contain a per-subject breakdown:
+`average_grade` is the **weighted average SomToday itself shows** on the grades
+overview (`voortgangsdossierGemiddelde` for the current placement). That is not
+the same as a plain mean over the grade rows: SomToday weighs each result by its
+`weging`. When the report average cannot be fetched, the sensor falls back to
+the mean over all counting grades (SomToday's own average rows, grades marked
+`TeltNietMee`, imported results and tests that were not made are ignored).
+Because the average is most useful **per subject**, its attributes contain a
+per-subject breakdown:
 
 | Attribute (`sensor.<student>_average_grade`) | Type | Meaning |
 |----------------------------------------------|------|---------|
-| `averages` | mapping | Mean grade per subject, e.g. `{Wiskunde: 7.5, Scheikunde: 6.0}`. |
+| `averages` | mapping | Report average per subject, e.g. `{Wiskunde: 7.5, Scheikunde: 6.0}`. |
 | `grades` | mapping | The newest grade per subject. |
 | `grades_raw` | list | The underlying grades (subject, value, type, date), truncated. |
 

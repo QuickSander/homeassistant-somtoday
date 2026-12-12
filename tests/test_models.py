@@ -22,6 +22,7 @@ from custom_components.sometoday.models import (
     Student,
     parse_account,
     parse_grade,
+    parse_grade_averages,
     parse_grades,
     parse_lesson,
     parse_lessons,
@@ -996,3 +997,65 @@ def test_grade_is_frozen_and_slotted() -> None:
     assert isinstance(grade, Grade)
     with pytest.raises(AttributeError):
         grade.result = 1.0  # type: ignore[misc]
+
+
+# ---------------------------------------------------------------------------
+# parse_grade_averages (placement subject averages)
+# ---------------------------------------------------------------------------
+def test_parse_grade_averages_overall_and_subjects() -> None:
+    """The weighted overall average and per-subject report averages are read."""
+    payload = {
+        "voortgangsdossierGemiddelde": 6.3,
+        "gemiddelden": [
+            {
+                "vakkeuze": {"vak": {"naam": "Wiskunde", "afkorting": "WI"}},
+                "voortgangsdossierResultaat": {"cijfer": 6.75},
+            },
+            {
+                "vakkeuze": {"vak": {"naam": "Scheikunde", "afkorting": "SCH"}},
+                "voortgangsdossierResultaat": {"formattedResultaat": "7,2"},
+            },
+        ],
+    }
+
+    overall, averages = parse_grade_averages(payload)
+
+    assert overall == 6.3
+    assert averages == {"Wiskunde": 6.8, "Scheikunde": 7.2}
+
+
+def test_parse_grade_averages_skips_unusable_rows() -> None:
+    """Rows without a subject or value are skipped."""
+    payload = {
+        "voortgangsdossierGemiddelde": "6,3",
+        "gemiddelden": [
+            "nope",
+            {"vakkeuze": {"vak": {"naam": "Wiskunde"}}},
+            {"voortgangsdossierResultaat": {"cijfer": 7.0}},
+            {
+                "vakkeuze": {"vak": {"afkorting": "AK"}},
+                "voortgangsdossierResultaat": {"cijfer": 8.0},
+            },
+        ],
+    }
+
+    overall, averages = parse_grade_averages(payload)
+
+    assert overall == 6.3
+    assert averages == {"AK": 8.0}
+
+
+def test_parse_grade_averages_missing_overall_is_none() -> None:
+    """Without the overall field the sensor falls back to its own mean."""
+    overall, averages = parse_grade_averages({"gemiddelden": []})
+
+    assert overall is None
+    assert averages == {}
+
+
+def test_parse_grade_averages_invalid_payloads() -> None:
+    """A non-object or malformed averages payload raises ``TypeError``."""
+    with pytest.raises(TypeError):
+        parse_grade_averages([])
+    with pytest.raises(TypeError):
+        parse_grade_averages({"gemiddelden": "nope"})

@@ -100,6 +100,9 @@ def _patched_setup(
     ) -> list[dict[str, Any]]:
         return list(grades or [])
 
+    async def _placement(self: SomTodayApiClient, student_id: Any) -> None:
+        return None
+
     with (
         patch.object(SomTodayAuth, "async_ensure_valid", new=_ensure_valid),
         patch.object(
@@ -107,6 +110,9 @@ def _patched_setup(
         ),
         patch.object(SomTodayApiClient, "async_get_students", new=_students),
         patch.object(SomTodayApiClient, "async_get_grades", new=_grades),
+        patch.object(
+            SomTodayApiClient, "async_get_current_placement", new=_placement
+        ),
     ):
         yield
 

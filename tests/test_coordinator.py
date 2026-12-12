@@ -118,6 +118,8 @@ def _coordinator(
     api.async_get_appointments = AsyncMock(return_value=appointments or [])
     api.async_get_students = AsyncMock(return_value=students or [])
     api.async_get_grades = AsyncMock(return_value=grades or [])
+    api.async_get_current_placement = AsyncMock(return_value=None)
+    api.async_get_grade_averages = AsyncMock(return_value={})
 
     coordinator = SomTodayDataUpdateCoordinator(hass, entry, api, auth)
     return coordinator, entry, api, auth
@@ -394,6 +396,90 @@ async def test_update_data_grades_failure_does_not_fail_the_poll(hass: Any) -> N
 
     assert [lesson.id for lesson in data.schedule] == ["1"]
     assert data.grades == []
+
+
+async def test_update_data_fetches_official_averages(hass: Any) -> None:
+    """The current placement's report averages are stored on the snapshot."""
+    averages_payload = {
+        "voortgangsdossierGemiddelde": 6.3,
+        "gemiddelden": [
+            {
+                "vakkeuze": {"vak": {"naam": "Wiskunde"}},
+                "voortgangsdossierResultaat": {"cijfer": 6.8},
+            }
+        ],
+    }
+    coordinator, _, api, _ = _coordinator(hass)
+    api.async_get_current_placement.return_value = "placement-uuid"
+    api.async_get_grade_averages.return_value = averages_payload
+
+    data = await coordinator._async_update_data()
+
+    api.async_get_current_placement.assert_awaited_once_with(STUDENT_ID)
+    api.async_get_grade_averages.assert_awaited_once_with("placement-uuid")
+    assert data.average == 6.3
+    assert data.subject_averages == {"Wiskunde": 6.8}
+
+
+async def test_update_data_averages_failure_keeps_the_previous_snapshot(
+    hass: Any,
+) -> None:
+    """Averages are secondary data: a failure keeps the last known numbers."""
+    coordinator, _, api, _ = _coordinator(hass)
+    coordinator.data = SomTodayData(
+        schedule=[],
+        students=[],
+        grades=[],
+        average=6.3,
+        subject_averages={"Wiskunde": 6.8},
+        updated_at=dt_util.utcnow(),
+    )
+    api.async_get_current_placement = AsyncMock(
+        side_effect=SomTodayError("placements down")
+    )
+
+    data = await coordinator._async_update_data()
+
+    assert data.average == 6.3
+    assert data.subject_averages == {"Wiskunde": 6.8}
+
+
+async def test_update_data_skips_averages_when_grades_disabled(hass: Any) -> None:
+    """The averages requests are part of the grades opt-out."""
+    coordinator, _, api, _ = _coordinator(
+        hass, options={CONF_ENABLE_GRADES: False}
+    )
+
+    data = await coordinator._async_update_data()
+
+    api.async_get_current_placement.assert_not_awaited()
+    api.async_get_grade_averages.assert_not_awaited()
+    assert data.average is None
+    assert data.subject_averages == {}
+
+
+async def test_update_data_averages_failure_without_snapshot(hass: Any) -> None:
+    """Averages failing on the first poll leave the figures empty, not failed."""
+    coordinator, _, api, _ = _coordinator(hass)
+    api.async_get_current_placement = AsyncMock(
+        side_effect=SomTodayError("placements down")
+    )
+
+    data = await coordinator._async_update_data()
+
+    assert data.average is None
+    assert data.subject_averages == {}
+
+
+async def test_update_data_averages_invalid_auth_escalates(hass: Any) -> None:
+    """A definitive rejection while reading averages still triggers reauth."""
+    coordinator, _, api, _ = _coordinator(hass)
+    api.async_get_current_placement = AsyncMock(
+        side_effect=SomtodayInvalidAuth("session dead")
+    )
+
+    with pytest.raises(ConfigEntryAuthFailed):
+        await coordinator._async_update_data()
 
 
 async def test_async_fetch_schedule_filters_and_sorts(hass: Any) -> None:

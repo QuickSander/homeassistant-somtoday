@@ -37,7 +37,15 @@ from .const import (
     DOMAIN,
 )
 from .exceptions import SomTodayError, SomtodayInvalidAuth
-from .models import Grade, Lesson, Student, parse_grades, parse_lessons, utcnow
+from .models import (
+    Grade,
+    Lesson,
+    Student,
+    parse_grade_averages,
+    parse_grades,
+    parse_lessons,
+    utcnow,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,6 +58,10 @@ class SomTodayData:
     students: list[Student]
     updated_at: datetime
     grades: list[Grade] = field(default_factory=list)
+    # The official weighted average and per-subject report averages, as shown by
+    # SomToday. ``None``/empty when the averages endpoint is unavailable.
+    average: float | None = None
+    subject_averages: dict[str, float] = field(default_factory=dict)
 
 
 class SomTodayDataUpdateCoordinator(DataUpdateCoordinator[SomTodayData]):
@@ -124,6 +136,7 @@ class SomTodayDataUpdateCoordinator(DataUpdateCoordinator[SomTodayData]):
             schedule = await self.async_fetch_schedule(start, end)
             students = await self._async_get_students()
             grades = await self._async_get_grades()
+            average, subject_averages = await self._async_get_averages()
         except SomtodayInvalidAuth as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except (SomTodayError, aiohttp.ClientError) as err:
@@ -138,6 +151,8 @@ class SomTodayDataUpdateCoordinator(DataUpdateCoordinator[SomTodayData]):
             schedule=schedule,
             students=students,
             grades=grades,
+            average=average,
+            subject_averages=subject_averages,
             updated_at=utcnow(),
         )
 
@@ -206,6 +221,32 @@ class SomTodayDataUpdateCoordinator(DataUpdateCoordinator[SomTodayData]):
             if self.data is not None:
                 return list(self.data.grades)
             return []
+
+    async def _async_get_averages(self) -> tuple[float | None, dict[str, float]]:
+        """Return the official report averages, or the previous snapshot.
+
+        The overall average SomToday shows is a weighted number computed by the
+        server, not a mean over the grade rows. Like the grades fetch it is
+        secondary data: a failure keeps the previous snapshot and never fails
+        the poll (except for a definitive auth rejection).
+        """
+        if not self._grades_enabled:
+            return None, {}
+        try:
+            placement = await self._api.async_get_current_placement(
+                self._student_id
+            )
+            if placement is None:
+                return None, {}
+            payload = await self._api.async_get_grade_averages(placement)
+            return parse_grade_averages(payload)
+        except SomtodayInvalidAuth:
+            raise
+        except (SomTodayError, aiohttp.ClientError, TypeError, ValueError) as err:
+            _LOGGER.debug("Could not refresh the SomToday grade averages: %s", err)
+            if self.data is not None:
+                return self.data.average, dict(self.data.subject_averages)
+            return None, {}
 
     def _persist_rotated_token(self) -> None:
         """Persist a rotated refresh token (and account metadata) when changed."""
