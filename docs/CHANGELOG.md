@@ -3,6 +3,14 @@
 All notable changes to the SomToday Home Assistant integration are documented
 in this file.
 
+## [0.9.1] - 2026-11-17
+
+### Fixed
+
+- **Author link.** `manifest.json` `codeowners` points to `@QuickSander`
+  instead of the unrelated `@sander` account, so HACS' "Made by" links to the
+  project owner.
+
 ## [0.9.0] - 2026-11-17
 
 ### Added
